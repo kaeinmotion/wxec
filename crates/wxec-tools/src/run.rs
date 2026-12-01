@@ -162,7 +162,7 @@ pub fn record_output(
     let will_omit_unparsed = output.exit.is_success()
         && parsed.is_none()
         && !verbose
-        && (non_empty_count > 10 || raw.len() > 800);
+        && (non_empty_count > 30 || raw.len() > 2400);
     let need_handle = !raw.trim().is_empty()
         && (will_omit_unparsed
             || raw.len() > 4096
@@ -272,7 +272,7 @@ pub fn record_output(
                 .map(str::trim_end)
                 .filter(|l| !l.is_empty())
                 .collect();
-            if verbose || (lines.len() <= 10 && raw.len() <= 800) {
+            if verbose || (lines.len() <= 30 && raw.len() <= 2400) {
                 for line in lines {
                     result.low(line.to_string());
                 }
@@ -291,14 +291,29 @@ pub fn record_output(
                     full_ref = Some(id.clone());
                     id
                 };
-                if lines.len() > 10 {
+                if lines.len() > 30 {
                     let head_n = 3;
                     let tail_n = 4;
-                    let omitted = lines.len().saturating_sub(head_n + tail_n);
+                    let mid = &lines[head_n..lines.len() - tail_n];
+                    let mut signals: Vec<&str> = Vec::new();
+                    for &l in mid {
+                        if is_shell_summary_signal(l) {
+                            signals.push(l);
+                            if signals.len() >= 8 {
+                                break;
+                            }
+                        }
+                    }
+                    let omitted = mid.len().saturating_sub(signals.len());
                     for l in &lines[..head_n] {
                         result.low((*l).to_string());
                     }
-                    result.must(format!("...+{} lines omitted ({})", omitted, href));
+                    for s in signals {
+                        result.low(s.to_string());
+                    }
+                    if omitted > 0 {
+                        result.must(format!("...+{} lines omitted ({})", omitted, href));
+                    }
                     for l in &lines[lines.len() - tail_n..] {
                         result.low((*l).to_string());
                     }
@@ -390,6 +405,23 @@ pub fn record_output(
         }
     }
     Ok(())
+}
+
+fn is_shell_summary_signal(l: &str) -> bool {
+    let t = l.trim();
+    t.starts_with("Found ")
+        || t.contains("warnings and ")
+        || t.contains("errors.")
+        || t.contains("built in ")
+        || t.contains("Built in ")
+        || t.contains("test result:")
+        || t.contains(" passed")
+        || t.contains(" failed")
+        || t.starts_with("Finished ")
+        || t.starts_with("error:")
+        || t.starts_with("warning:")
+        || t.starts_with("PASS ")
+        || t.starts_with("FAIL ")
 }
 
 fn exit_text(exit: &Exit) -> String {

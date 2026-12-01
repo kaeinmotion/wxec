@@ -19,7 +19,15 @@ struct SearchArgs {
     pattern: String,
     #[serde(default = "text")]
     mode: String,
-    #[serde(default = "dot", alias = "dir", alias = "directory", alias = "folder")]
+    #[serde(
+        default = "dot",
+        alias = "dir",
+        alias = "directory",
+        alias = "folder",
+        alias = "file",
+        alias = "file_path",
+        alias = "filepath"
+    )]
     path: String,
     #[serde(default, alias = "files")]
     paths: Vec<String>,
@@ -248,8 +256,11 @@ impl Tool for SearchTool {
 
         let mut alt_matched = false;
         if a.mode == "text" && hits.is_empty() {
-            if let Some(alt_pat) = safe_alternation(&a.pattern) {
-                if let Ok(alt_re) = regex::Regex::new(&alt_pat) {
+            if let Some(alt_pat) = safe_alternation(&a.pattern, a.word) {
+                if let Ok(alt_re) = regex::RegexBuilder::new(&alt_pat)
+                    .case_insensitive(is_case_insensitive)
+                    .build()
+                {
                     hits.clear();
                     stats = ScanStats {
                         files_with_hits: 0,
@@ -574,7 +585,7 @@ fn format_line_numbers(lines: &[u32]) -> String {
     ranges.join(",")
 }
 
-fn safe_alternation(pattern: &str) -> Option<String> {
+fn safe_alternation(pattern: &str, word: bool) -> Option<String> {
     if pattern.contains("||") {
         return None;
     }
@@ -584,21 +595,16 @@ fn safe_alternation(pattern: &str) -> Option<String> {
     }
     let mut branches = Vec::with_capacity(parts.len());
     for p in parts {
-        let t = p.trim();
-        if t.is_empty() || t.len() != p.len() {
+        if p.is_empty() {
             return None;
         }
-        if t.chars().any(|c| c.is_whitespace()) {
-            return None;
-        }
-        if !t.chars().all(|c| {
-            c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '/' | '@' | ':' | '+' | '-')
-        }) {
-            return None;
-        }
-        branches.push(regex::escape(t));
+        branches.push(regex::escape(p));
     }
-    Some(format!("(?:{})", branches.join("|")))
+    if word {
+        Some(format!(r"\b(?:{})\b", branches.join("|")))
+    } else {
+        Some(format!("(?:{})", branches.join("|")))
+    }
 }
 
 fn scan_symbol(

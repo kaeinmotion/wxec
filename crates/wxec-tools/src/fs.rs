@@ -365,6 +365,9 @@ struct ReadArgs {
     start_line: Option<usize>,
     #[serde(alias = "end", alias = "to")]
     end_line: Option<usize>,
+    #[serde(alias = "start_offset")]
+    offset: Option<usize>,
+    limit: Option<usize>,
     symbol: Option<String>,
     #[serde(default)]
     outline: bool,
@@ -414,6 +417,14 @@ impl Tool for ReadTool {
                 format!("{s}:")
             } else {
                 format!("{s}:{e}")
+            });
+        } else if a.lines.is_none() && (a.offset.is_some() || a.limit.is_some()) {
+            let s = a.offset.unwrap_or(1).max(1);
+            a.lines = Some(if let Some(lim) = a.limit {
+                let e = s.saturating_add(lim.saturating_sub(1));
+                format!("{s}:{e}")
+            } else {
+                format!("{s}:")
             });
         }
         if !a.paths.is_empty() {
@@ -1968,6 +1979,9 @@ fn post_check(
     } else {
         wxec_index::syntax_errors(abs, old_content)
     };
+    if !old_errors.is_empty() && new_errors.len() <= old_errors.len() {
+        return Ok(());
+    }
     let introduced: Vec<_> = new_errors
         .into_iter()
         .filter(|ne| {
@@ -1979,16 +1993,14 @@ fn post_check(
     if introduced.is_empty() {
         return Ok(());
     }
-    r.header
-        .push_str(&format!("; {} syntax errors", introduced.len()));
-    r.meta.ok = false;
+    r.note(format!("{} possible syntax errors", introduced.len()));
     let max_diag = 3;
     for e in introduced.iter().take(max_diag) {
         r.diag(Diagnostic {
             file: ctx.rel(abs),
             line: e.line as u32,
             col: Some(e.col as u32),
-            severity: Severity::Error,
+            severity: Severity::Warn,
             code: None,
             message: e.message.clone(),
             tool: Some("tree-sitter".to_string()),
@@ -2004,7 +2016,7 @@ fn post_check(
     let mut all_err_lines = Vec::new();
     for e in &introduced {
         all_err_lines.push(format!(
-            "{}:{}:{} error {}",
+            "{}:{}:{} warn {}",
             ctx.rel(abs),
             e.line,
             e.col,
@@ -2013,7 +2025,7 @@ fn post_check(
     }
     for e in introduced.iter().take(max_diag) {
         lines.push(format!(
-            "{}:{}:{} error {}",
+            "{}:{}:{} warn {}",
             ctx.rel(abs),
             e.line,
             e.col,

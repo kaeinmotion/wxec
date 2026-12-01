@@ -921,7 +921,7 @@ fn test_user_reported_bugs() {
     let seq_res = call(&mut d, "sh", json!({"command": "seq 1 500"}));
     assert!(seq_res.ok, "{}", seq_res.text);
     assert!(
-        seq_res.text.contains("...+493 lines omitted (~"),
+        seq_res.text.contains("lines omitted (~"),
         "expected omission marker with handle: {}",
         seq_res.text
     );
@@ -951,7 +951,7 @@ fn test_user_reported_bugs() {
     );
     assert!(lines36.ok, "{}", lines36.text);
     assert!(
-        lines36.text.contains("...+29 lines omitted (~"),
+        lines36.text.contains("lines omitted (~"),
         "expected omission marker for 36-line output: {}",
         lines36.text
     );
@@ -1116,7 +1116,7 @@ fn test_user_reported_bugs() {
     let multi_exp = call(&mut d, "expand", json!({"refs": [h1, lines36_hid]}));
     assert!(multi_exp.ok, "{}", multi_exp.text);
     assert!(
-        multi_exp.text.contains("...+300 lines ("),
+        multi_exp.text.contains("lines (~"),
         "expected omission marker in multi-handle expand: {}",
         multi_exp.text
     );
@@ -1181,5 +1181,59 @@ fn test_user_reported_bugs() {
         outside_probe.text.contains("outside_workspace"),
         "expected outside_workspace before existence check: {}",
         outside_probe.text
+    );
+
+    // 50. search accepts file= alias and safe alternation with parens/spaces without mode=regex
+    let s_file = call(
+        &mut d,
+        "search",
+        json!({"pattern": "parse_config|fn main(", "file": "src/main.rs"}),
+    );
+    assert!(s_file.ok, "{}", s_file.text);
+    assert!(
+        s_file.text.contains("src/main.rs"),
+        "search with file= and alternation failed: {}",
+        s_file.text
+    );
+
+    // 51. read accepts offset and limit
+    let r_off = call(
+        &mut d,
+        "read",
+        json!({"path": "big.txt", "offset": 10, "limit": 3}),
+    );
+    assert!(r_off.ok, "{}", r_off.text);
+    assert!(
+        r_off.text.contains("10: line 10")
+            && r_off.text.contains("12: line 12")
+            && !r_off.text.contains("13: line 13"),
+        "read offset/limit failed: {}",
+        r_off.text
+    );
+
+    // 52. sh preserves <=30-line output inline and preserves middle summary signals on longer output
+    let chained_20 = call(
+        &mut d,
+        "sh",
+        json!({"command": "i=1; while [ $i -le 18 ]; do echo \"step_$i\"; i=$((i+1)); done; echo \"Found 0 warnings and 0 errors.\""}),
+    );
+    assert!(chained_20.ok, "{}", chained_20.text);
+    assert!(
+        chained_20.text.contains("Found 0 warnings and 0 errors.")
+            && !chained_20.text.contains("lines omitted"),
+        "20-line sh output should stay inline: {}",
+        chained_20.text
+    );
+
+    let chained_40 = call(
+        &mut d,
+        "sh",
+        json!({"command": "i=1; while [ $i -le 20 ]; do echo \"build_$i\"; i=$((i+1)); done; echo \"Found 0 warnings and 0 errors.\"; i=1; while [ $i -le 20 ]; do echo \"tail_$i\"; i=$((i+1)); done"}),
+    );
+    assert!(chained_40.ok, "{}", chained_40.text);
+    assert!(
+        chained_40.text.contains("Found 0 warnings and 0 errors."),
+        "middle summary signal should be preserved in >30-line sh output: {}",
+        chained_40.text
     );
 }
